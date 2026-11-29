@@ -32,6 +32,9 @@ sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
   "SELECT service, client, datetime(last_modified,'unixepoch') FROM access WHERE auth_value=2 AND service IN ('kTCCServiceSystemPolicyAllFiles','kTCCServiceMicrophone','kTCCServiceCamera','kTCCServiceScreenCapture','kTCCServiceSystemPolicyDesktopFolder','kTCCServiceSystemPolicyDocumentsFolder','kTCCServiceSystemPolicyDownloadsFolder') ORDER BY last_modified DESC LIMIT 40;" \
   > tcc.log 2>&1
 
+# Background Task Management store, disabled entries included (macos-checks.md 3.3)
+sfltool dumpbtm > btm.log 2>&1
+
 # Root crontab + spool
 { crontab -l 2>&1; echo "---spool---"; ls -la /var/at/tabs/ 2>&1; cat /var/at/tabs/root 2>/dev/null; } > rootcron.log 2>&1
 

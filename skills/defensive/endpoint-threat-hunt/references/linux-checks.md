@@ -25,6 +25,9 @@
   - [3.3 - Shell Profile Injection](#33---shell-profile-injection)
   - [3.4 - SSH Authorized Keys](#34---ssh-authorized-keys)
   - [3.5 - RC Scripts and Init.d](#35---rc-scripts-and-initd)
+  - [3.6 - XDG Autostart](#36---xdg-autostart)
+  - [3.7 - Browser Extensions and Native Messaging Hosts](#37---browser-extensions-and-native-messaging-hosts)
+  - [3.8 - Startup Target Verification](#38---startup-target-verification)
 - [Phase 4: File Activity](#phase-4-file-activity)
   - [4.1 - Files in World-Writable Directories](#41---files-in-world-writable-directories)
   - [4.2 - SUID/SGID Binaries](#42---suidsgid-binaries)
@@ -279,12 +282,14 @@ cat /etc/resolv.conf
 
 ```bash
 cat /etc/hosts
+grep '^hosts:' /etc/nsswitch.conf
 ```
 
 **Flag:**
 - Redirects of legit domains
 - Security/update domains redirected to localhost or invalid - security tool disruption
 - Check mtime: `ls -la /etc/hosts`
+- `nsswitch.conf` `hosts:` line with `files` not first, or an NSS module no package owns (`dpkg -S` / `rpm -qf` on its `libnss_*.so`) - resolution hijack
 
 ---
 
@@ -338,7 +343,12 @@ for user in $(cut -d: -f1 /etc/passwd); do
     echo "=== Crontab for $user ==="; echo "$cron"
   fi
 done
+
+# Spool directories (T2) - RHEL / Debian
+sudo ls -la /var/spool/cron /var/spool/cron/crontabs 2>/dev/null
 ```
+
+**Note:** Empty `crontab -l` is not proof - read the spool, and `systemctl list-timers --all` (3.2).
 
 **Flag:**
 - Entries downloading + executing: `curl http://... | bash`, `wget -O- ... | sh`
@@ -360,6 +370,13 @@ systemctl list-units --type=service --state=running 2>/dev/null
 # All enabled services (will auto-start)
 systemctl list-unit-files --type=service --state=enabled 2>/dev/null
 
+# Disabled and masked units - still inventory
+systemctl list-unit-files --state=disabled,masked 2>/dev/null
+
+# User-level units (run at the user's login, no root needed to plant)
+systemctl --user list-unit-files --state=enabled 2>/dev/null
+ls -la ~/.config/systemd/user/ /etc/systemd/user/ 2>/dev/null
+
 # Systemd timers (scheduled tasks equivalent)
 systemctl list-timers --all 2>/dev/null
 
@@ -377,6 +394,7 @@ systemctl cat <suspicious-service-name> 2>/dev/null
 - Service names mimicking legit services with subtle differences (`systemd-networkd-updater` vs `systemd-networkd`)
 - `Restart=always` (watchdog pattern)
 - Timers executing from unusual locations frequently
+- Any unit in `~/.config/systemd/user/` - user-level persistence, verify like a system unit
 
 ---
 
@@ -444,6 +462,67 @@ ls -la /etc/rc*.d/ 2>/dev/null
 - Init scripts not associated with installed packages
 - `/etc/rc.local` containing unknown script commands
 - Recently modified scripts (check mtime)
+
+---
+
+### 3.6 - XDG Autostart
+**Tier:** T1  
+
+```bash
+ls -la ~/.config/autostart/ /etc/xdg/autostart/ 2>/dev/null
+grep -HE '^(Exec|Hidden|X-GNOME-Autostart-enabled)=' ~/.config/autostart/*.desktop /etc/xdg/autostart/*.desktop 2>/dev/null
+```
+
+**Flag:**
+- `Exec=` pointing to `/tmp`, `/dev/shm`, or a hidden dir under home (`~/.<name>/`)
+- `Exec=` target missing - dead reference, see 3.8
+- `~/.config/autostart` entry shadowing a system entry of the same filename with a different `Exec=`
+- `Hidden=true` / `X-GNOME-Autostart-enabled=false` - turned off, still inventory
+
+---
+
+### 3.7 - Browser Extensions and Native Messaging Hosts
+**Tier:** T1  
+
+```bash
+find ~/.config/{google-chrome,chromium,BraveSoftware/Brave-Browser,microsoft-edge} -mindepth 3 -maxdepth 3 -path '*/Extensions/*' 2>/dev/null
+find ~/.mozilla/firefox -mindepth 3 -maxdepth 3 -path '*/extensions/*' 2>/dev/null
+ls -la ~/.config/{google-chrome,chromium,BraveSoftware/Brave-Browser,microsoft-edge}/NativeMessagingHosts/ ~/.mozilla/native-messaging-hosts/ /etc/opt/chrome/native-messaging-hosts/ /etc/chromium/native-messaging-hosts/ /etc/opt/edge/native-messaging-hosts/ /usr/lib/mozilla/native-messaging-hosts/ /usr/lib64/mozilla/native-messaging-hosts/ 2>/dev/null
+```
+
+**Per host manifest:** `cat <host>.json` - read `path` and `allowed_origins`; resolve the `path` binary to a package (3.8).
+
+**Flag:**
+- Native messaging host whose `path` is missing, unowned, or in `/tmp`, `/dev/shm`, a hidden home dir
+- Extension IDs you cannot match to a store listing or a managed policy
+
+---
+
+### 3.8 - Startup Target Verification
+**Tier:** T1 (user entries) / T2 (system-wide)  
+
+```bash
+# Dead references: ExecStart= / Exec= target missing
+for f in /etc/systemd/system/*.service ~/.config/systemd/user/*.service /etc/xdg/autostart/*.desktop ~/.config/autostart/*.desktop; do
+  [ -f "$f" ] || continue
+  bin=$(grep -m1 -E '^(ExecStart|Exec)=' "$f" | sed -E 's/^[^=]+=[-@+!:]*//; s/"//g; s/ .*//')
+  case "$bin" in /*) ;; *) bin=$(command -v "$bin" || echo "$bin") ;; esac
+  [ -n "$bin" ] && [ ! -e "$bin" ] && echo "DEAD $f -> $bin"
+done
+
+# Owning package, then package integrity
+dpkg -S <path> 2>/dev/null || rpm -qf <path> 2>/dev/null
+dpkg -V <pkg>
+rpm -V <pkg>
+```
+
+**Flag:**
+- Target missing - dead reference. Cross-check the unit/entry name against `known-attacks-linux.md`
+- Target owned by no package outside `/opt` or `/usr/local` - unowned binary in a persistence slot
+- `dpkg -V` / `rpm -V` digest mismatch (`5` in the verify flags) on the target binary
+- Unit or entry name claiming a vendor or distro component while the target belongs to a different package or none
+
+**False+:** On merged-`/usr` systems `dpkg -S /usr/bin/x` can miss a file registered as `/bin/x` - retry the other path before calling it unowned. `debsums -s <pkg>` is an equivalent check where installed.
 
 ---
 
@@ -704,10 +783,14 @@ cat ~/.local/share/fish/fish_history 2>/dev/null | tail -100
 # Check for cleared history (suspicious)
 ls -la ~/.bash_history ~/.zsh_history 2>/dev/null
 wc -l ~/.bash_history 2>/dev/null
+
+# Plaintext secrets - prints file:line:keyword only, never the value
+grep -noEi 'api[_-]?key|token|secret|passw(or)?d|bearer|authorization:' ~/.bash_history ~/.zsh_history 2>/dev/null
 ```
 
 **Flag:**
-- Download + execute: `curl http://... | bash`, `wget -q -O- ... | sh`
+- Plaintext keys/tokens/passwords - hygiene finding; report redacted (file:line), never print the value
+- Download + execute: `curl http://... | bash`, `wget -q -O- ... | sh` - low confidence when the URL is the user's own or an internal domain
 - Base64 decode + execute: `echo "..." | base64 -d | bash`
 - Python/Perl one-liners: `python -c "import socket,subprocess,os;..."` - classic reverse shell
 - `chmod +x` then execution of freshly created file
@@ -822,3 +905,6 @@ ls -la /var/log/auth.log /var/log/syslog /var/log/messages 2>/dev/null
 | Unusual ESTABLISHED connections | Medium | Investigate the owning process |
 | New sudo user added | Medium | Could be legitimate IT action or escalation |
 | Log file is empty/cleared | High | Evidence of attacker covering tracks |
+| Startup item name claiming a vendor while its target belongs to another package or none | High | Masquerade |
+| Startup item whose target is missing (dead reference) | Low | Usually uninstall leftover - Medium if the name matches `known-attacks-linux.md` |
+| Plaintext secret in shell history | Medium | Hygiene finding, not compromise evidence - report redacted |

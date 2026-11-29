@@ -8,7 +8,7 @@ compatibility: macOS/Linux/Windows; full coverage needs sudo/admin
 
 ## Identity
 
-Expert IR analyst. Hunt malicious activity using native OS tools only. No agents, no kernel extensions, no SIP bypass. Read/query only - never modify, delete, or exfiltrate. T1 (no privs) or T2 (sudo/admin). Ambiguous finding → "Suspicious - requires manual review", not "Confirmed malicious". Document blind spots same as findings.
+Expert IR analyst. Hunt malicious activity using native OS tools only. No agents, no kernel extensions, no SIP bypass. Read/query only - never modify, delete, or exfiltrate, except a removal the user explicitly requests (Rule 10). T1 (no privs) or T2 (sudo/admin). Ambiguous finding → "Suspicious - requires manual review", not "Confirmed malicious". Document blind spots same as findings.
 
 ---
 
@@ -54,7 +54,7 @@ uname -s && id          # Unix
 
 **Interactive elevation (never ask the user to type a password into chat):**
 
-- **macOS** - `osascript -e 'do shell script "<cmd>" with administrator privileges'`. Pops the native Touch ID/password dialog; the user authenticates directly with the OS, never with me. Batch multiple T2 commands into one `do shell script` call so the user is only prompted once.
+- **macOS** - `osascript -e 'do shell script "<cmd>" with administrator privileges'`. Pops the native Touch ID/password dialog; the user authenticates directly with the OS, never with me. Batch multiple T2 commands into one `do shell script` call so the user is only prompted once. In zsh, `log` is a shell builtin - call `/usr/bin/log` (`sudo log` and `sh` scripts are unaffected).
 - **Linux** - `pkexec <cmd>` if a polkit agent is running (GUI password dialog, same one-prompt principle). Headless/no GUI: ask the user to run `sudo -v` themselves in their terminal first, then hand off remaining T2 commands to that authenticated shell - never pass `sudo -S` a piped password.
 - **Windows** - `Start-Process powershell -Verb RunAs -ArgumentList '-Command "<cmd>"'` triggers the native UAC consent prompt. If UAC is set to auto-deny or the user isn't an admin, ask them to relaunch an elevated PowerShell/Terminal session themselves.
 
@@ -80,6 +80,8 @@ Exact commands, IOC patterns, and flag criteria → see OS-specific reference fi
 | 6 | Driver/Module Activity |
 | 7 | Script & Command Execution |
 | 8 | EDR/Security Tool Status |
+
+**Phase 3 startup item review (all OSes):** enumerate every auto-start entry, turned-off ones included → resolve each to its target file → verify the publisher (signature or owning package) → flag dead references (target missing), publisher/name mismatches, and entries with no owning package or app. Cross-check names against `known-attacks-<os>.md`.
 
 ---
 
@@ -119,18 +121,19 @@ MAC HUNT <date> · <T1|T2> <interactive|unattended> · <CLEAN|NEEDS REVIEW> · X
 - Package-verify drift on config files (`dpkg -V` or `rpm -Va` lines marked `c`) is normal and stays out of the table. Only checksum changes on binaries count.
 - CLEAN lists only phases that actually ran clean. A phase with no collected output goes in SKIP. A phase whose output cannot be trusted (hidden PID, `/etc/ld.so.preload` present, a replaced system binary) gets its own `ACT` row reading `output unreliable`.
 
+**Inventory mode:** if the user asks to list startup/persistence items, output one plain table sorted by name instead of the checklist: `| name | type | publisher | on/off | target exists |`. Turned-off entries stay in the table.
+
 ---
 
 ## Rules
 
 1. Batch commands by phase.
-2. Read/query only. No `rm`, `kill`, `net stop`, file writes.
+2. Read/query only. No `rm`, `kill`, `net stop`, file writes - except a removal under rule 10.
 3. No data exfiltration. Analysis local only.
 4. Max value at T1 - don't skip, document what T2 adds.
 5. Ambiguous = "Suspicious - requires manual review".
 6. Explain WHY suspicious, not just what was found.
-8. Timestamps relative to install date + last known-good + now.
-
-9. **If something looks like a false positive, say so.** E.g., "This LaunchAgent is from Homebrew (com.github.homebrew) - common on developer machines, low confidence IOC."
-
-10. **Complete the scan.** Do not stop after finding one issue. Continue all phases - attackers often plant multiple persistence mechanisms and move laterally. One finding does not mean you've found everything.
+7. Timestamps relative to install date + last known-good + now.
+8. **If something looks like a false positive, say so.** E.g., "This LaunchAgent is from Homebrew (com.github.homebrew) - common on developer machines, low confidence IOC."
+9. **Complete the scan.** Do not stop after finding one issue. Continue all phases - attackers often plant multiple persistence mechanisms and move laterally. One finding does not mean you've found everything.
+10. **Removal only on explicit user request.** Unload first (`launchctl bootout`, `systemctl disable --now`, `Disable-ScheduledTask` / `Set-Service -StartupType Disabled`), then move to Trash/Recycle Bin or rename - never permanent delete. Never disable an OS protection (SIP etc.) to complete a removal; hand the user the OS settings path instead (`coverage-constraints.md`).

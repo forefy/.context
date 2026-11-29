@@ -80,6 +80,8 @@ None available to ad-hoc terminal session.
 
 **Fix:** Grant Terminal FDA in System Settings > Privacy & Security > Full Disk Access, re-run at T2.
 
+**Same gate, browser profiles:** Chromium-family profile folders (Chrome, Brave, Edge) can be unreadable without FDA even as root - extensions and native messaging hosts go SKIP. Without FDA, direct the user to the browser's extensions page and System Settings > Privacy & Security for manual review.
+
 ---
 
 ### Cannot Detect: XPC Service Abuse
@@ -355,6 +357,15 @@ CANNOT:
 - Decrypt TLS/HTTPS to inspect C2 commands
 - Distinguish legit HTTPS from HTTPS-mimicking C2 by content
 - Detect DoH C2 (looks same as legit DoH)
+
+---
+
+### Removal Blocked by OS Protection
+
+Never disable the protection to finish a removal - hand the user the supported path:
+- **macOS:** `systemextensionsctl uninstall` requires SIP off → System Settings > General > Login Items & Extensions
+- **Linux:** immutable (`lsattr` shows `i`) or read-only system files → remove via the owning package manager (`apt remove`, `dnf remove`)
+- **Windows:** protected services/drivers → Settings > Apps (Apps & Features), or `pnputil /delete-driver <oem#.inf>` for a third-party driver package
 
 ---
 

@@ -26,6 +26,8 @@
   - [3.4 - Scheduled Tasks](#34---scheduled-tasks)
   - [3.5 - Running Services with Full Paths](#35---running-services-with-full-paths)
   - [3.6 - WMI Event Subscriptions (Critical - High Fidelity IOC)](#36---wmi-event-subscriptions-critical---high-fidelity-ioc)
+  - [3.7 - Browser Extensions and Native Messaging Hosts](#37---browser-extensions-and-native-messaging-hosts)
+  - [3.8 - Startup Target Verification](#38---startup-target-verification)
 - [Phase 4: File Activity](#phase-4-file-activity)
   - [4.1 - Executable Files in Temp Locations](#41---executable-files-in-temp-locations)
   - [4.2 - Authenticode Verification for Suspicious Files](#42---authenticode-verification-for-suspicious-files)
@@ -309,7 +311,13 @@ ipconfig /displaydns | Select-String "Record Name|Data"
 
 ```powershell
 Get-Content C:\Windows\System32\drivers\etc\hosts | Where-Object {$_ -notmatch "^#" -and $_ -ne ""}
+(Get-Item C:\Windows\System32\drivers\etc\hosts).LastWriteTime
+Get-HotFix | Sort-Object InstalledOn -Descending | Select-Object -First 1 HotFixID, InstalledOn
 ```
+
+**Flag:**
+- Redirects of major or security-vendor update domains
+- `LastWriteTime` recent and not matching the last update install time - updates can rewrite the file, so a matching date is benign
 
 ---
 
@@ -337,7 +345,19 @@ Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce -ErrorA
 # 32-bit Run keys (on 64-bit systems)
 Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue
 Get-ItemProperty "HKCU:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run" -ErrorAction SilentlyContinue
+
+# User-visible startup list (Run keys + Startup folders)
+Get-CimInstance Win32_StartupCommand | Select-Object Name, Command, Location, User | Format-Table -AutoSize
+
+# Task Manager on/off state - disabled entries still count
+'HKCU:','HKLM:' | ForEach-Object { foreach ($k in 'Run','Run32','StartupFolder') {
+    $p = "$_\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\$k"
+    $i = Get-Item $p -ErrorAction SilentlyContinue
+    if ($i) { $i.Property | ForEach-Object { [PSCustomObject]@{Key=$p; Name=$_; State=if ($i.GetValue($_)[0] % 2) {'Disabled'} else {'Enabled'}} } }
+}} | Format-Table -AutoSize
 ```
+
+**Note:** `StartupApproved` values are binary; first byte even (`02`, `06`) = enabled, odd (`03`, `07`) = disabled. A disabled entry is still inventory - verify its target like an enabled one.
 
 **Flag:**
 - Values pointing to `%TEMP%`, `%APPDATA%`, `%LOCALAPPDATA%`, `C:\Users\*\Downloads`
@@ -397,15 +417,16 @@ Get-ChildItem "C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup" -Er
 **Tier:** T1  
 
 ```powershell
-# All non-disabled tasks
-Get-ScheduledTask | Where-Object {$_.State -ne 'Disabled'} | Select-Object TaskName, TaskPath, State, Description | Sort-Object TaskPath | Format-Table -AutoSize
+# All tasks, disabled included (disabled still counts as inventory)
+Get-ScheduledTask | Select-Object TaskName, TaskPath, State, Description | Sort-Object TaskPath | Format-Table -AutoSize
 
 # Get action details for each task (what it actually runs)
-Get-ScheduledTask | Where-Object {$_.State -ne 'Disabled'} | ForEach-Object {
+Get-ScheduledTask | ForEach-Object {
     $actions = $_.Actions | ForEach-Object { "$($_.Execute) $($_.Arguments)" }
     [PSCustomObject]@{
         Name     = $_.TaskName
         Path     = $_.TaskPath
+        State    = $_.State
         RunAs    = $_.Principal.UserId
         Action   = $actions -join "; "
     }
@@ -462,6 +483,58 @@ Get-WmiObject -Namespace root\subscription -Class __FilterToConsumerBinding -Err
 - `CommandLineConsumer` with `CommandLineTemplate` running PS, cmd, or scripts
 - `ActiveScriptEventConsumer` with inline VBScript/JScript (`ScriptText` = payload)
 - Bindings connecting timing/system event filter to command execution consumer
+
+---
+
+### 3.7 - Browser Extensions and Native Messaging Hosts
+**Tier:** T1  
+
+```powershell
+# Installed extensions (Chrome, Edge, Firefox)
+Get-ChildItem "$env:LOCALAPPDATA\Google\Chrome\User Data\*\Extensions","$env:LOCALAPPDATA\Microsoft\Edge\User Data\*\Extensions" -Directory -ErrorAction SilentlyContinue | Select-Object FullName
+Get-ChildItem "$env:APPDATA\Mozilla\Firefox\Profiles\*\extensions" -ErrorAction SilentlyContinue | Select-Object FullName
+
+# Native messaging hosts - key default value is the manifest path
+'HKCU:\Software\Google\Chrome\NativeMessagingHosts','HKLM:\Software\Google\Chrome\NativeMessagingHosts','HKLM:\Software\WOW6432Node\Google\Chrome\NativeMessagingHosts','HKCU:\Software\Microsoft\Edge\NativeMessagingHosts','HKLM:\Software\Microsoft\Edge\NativeMessagingHosts','HKCU:\Software\Mozilla\NativeMessagingHosts','HKLM:\Software\Mozilla\NativeMessagingHosts' | ForEach-Object {
+    Get-ChildItem $_ -ErrorAction SilentlyContinue | ForEach-Object { [PSCustomObject]@{Host=$_.PSChildName; Manifest=$_.GetValue('')} }
+} | Format-Table -AutoSize
+```
+
+**Per host manifest:** `Get-Content <manifest> | ConvertFrom-Json | Select-Object name, path, allowed_origins, allowed_extensions` - verify `path` with `Get-AuthenticodeSignature`.
+
+**Flag:**
+- Native messaging host whose `path` is missing, unsigned, or in `%TEMP%`, `%APPDATA%`
+- Extension IDs you cannot match to a store listing or a managed policy
+
+---
+
+### 3.8 - Startup Target Verification
+**Tier:** T1 (partial) / T2 (full)  
+
+```powershell
+# Run/Startup entries, scheduled task actions (disabled included), services - resolve, check existence and signer
+$t  = @(Get-CimInstance Win32_StartupCommand | ForEach-Object { [PSCustomObject]@{Src='Startup'; Name=$_.Name; Cmd=$_.Command} })
+$t += Get-ScheduledTask | ForEach-Object { $n = $_.TaskName; $_.Actions | Where-Object Execute | ForEach-Object { [PSCustomObject]@{Src='Task'; Name=$n; Cmd=$_.Execute} } }
+$t += Get-CimInstance Win32_Service | ForEach-Object { [PSCustomObject]@{Src='Service'; Name=$_.Name; Cmd=$_.PathName} }
+$t | Where-Object Cmd | ForEach-Object {
+    $exe = if ($_.Cmd -match '^\s*"?([^"]+?\.(exe|com|bat|cmd|ps1|vbs|js|dll))\b') { $Matches[1] } else { ($_.Cmd.Trim() -split '\s+')[0] }
+    $exe = [Environment]::ExpandEnvironmentVariables($exe)
+    if (-not [IO.Path]::IsPathRooted($exe)) { $exe = (Get-Command $exe -ErrorAction SilentlyContinue).Source }
+    $ok  = $exe -and (Test-Path -LiteralPath $exe)
+    $sig = if ($ok) { Get-AuthenticodeSignature -LiteralPath $exe -ErrorAction SilentlyContinue }
+    if (-not $ok -or $sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+        [PSCustomObject]@{Src=$_.Src; Name=$_.Name; Target=$exe; Exists=[bool]$ok; Status=$sig.Status; Signer=$sig.SignerCertificate.Subject}
+    }
+} | Format-Table -AutoSize
+```
+
+**Flag:**
+- `Exists = False` - dead reference. Cross-check the name against `known-attacks-windows.md`
+- `Status` other than `Valid` on a startup target
+- `Signer` not matching the vendor the entry name claims (e.g. a "Google" task signed by an unrelated publisher)
+- `svchost.exe`-hosted service: the payload is `HKLM:\SYSTEM\CurrentControlSet\Services\<name>\Parameters` `ServiceDll` - verify that DLL separately
+
+**False+:** An unresolvable `Target` on a bare command name can be a PATH-only tool, not a dead reference - confirm before flagging.
 
 ---
 
@@ -651,9 +724,16 @@ if (Test-Path $histPath) { Get-Content $histPath | Select-Object -Last 150 }
 if (Test-Path $histPath) {
     Get-Content $histPath | Select-String -Pattern "encodedcommand|-enc |-e [A-Za-z]|downloadstring|downloadfile|iex|invoke-expression|bypass|hidden|noprofile" -CaseSensitive:$false
 }
+
+# Plaintext secrets - prints line number and keyword only, never the value
+if (Test-Path $histPath) {
+    Select-String -Path $histPath -Pattern "api[_-]?key|token|secret|passw(or)?d|bearer|authorization:|AsPlainText" | Select-Object LineNumber, @{n='Keyword';e={$_.Matches[0].Value}}
+}
 ```
 
 **Flag:**
+- Plaintext keys/tokens/passwords (`ConvertTo-SecureString -AsPlainText` included) - hygiene finding; report redacted (line number), never print the value
+- `iwr | iex` / `DownloadString` from the user's own or an internal domain - low confidence
 - `-EncodedCommand` or `-enc` with base64 payload
 - `IEX`/`Invoke-Expression` downloading + executing remote content
 - `DownloadString(` or `DownloadFile` with external URLs
@@ -782,3 +862,6 @@ Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Syste
 | Guest account enabled | Medium | Reduces security posture |
 | Sustained 80%+ CPU over 3h on an unaccounted process | High | Cryptominer profile - Critical if paired with a stratum or pool connection |
 | PID present in one enumeration and missing from another | Critical | Enumeration API hooked - all Phase 1 output untrustworthy |
+| Startup item signer not matching the vendor its name claims | High | Masquerade |
+| Startup item whose target is missing (dead reference) | Low | Usually uninstall leftover - Medium if the name matches `known-attacks-windows.md` |
+| Plaintext secret in PowerShell history | Medium | Hygiene finding, not compromise evidence - report redacted |

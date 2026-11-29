@@ -68,6 +68,26 @@ Plus the throttled variant: low lifetime average but high instantaneous CPU in `
 
 ---
 
+### Startup Item Publisher/Name Mismatch
+**Severity:** High  
+**Pattern:** Startup entry whose name or label claims a vendor (`com.apple.*`, `Google Update`, `systemd-*`) while the target's signer/Team ID/owning package belongs to someone else or no one. Includes `com.apple.*` bundle ids outside `/System`.
+
+**Why malicious:** Masquerading as a trusted vendor is the cheapest way to survive a glance at a startup list.
+
+**False+:** Low. Rebranded vendors and OEM-signed builds of a known product - confirm the signer chain before escalating.
+
+---
+
+### Startup Item with Dead Reference
+**Severity:** Low (Medium if the name matches a `known-attacks-<os>.md` entry)  
+**Pattern:** LaunchAgent/Daemon, Login Item, Run key, scheduled task, service, systemd unit or autostart entry whose target file is missing.
+
+**Why relevant:** Usually an uninstall leftover. Also what remains after a stealer self-deletes its payload or a partial cleanup - the entry still names the campaign.
+
+**False+:** High. Report as inventory unless the name matches a known campaign.
+
+---
+
 ### Outbound Connections from Unusual Processes
 **Severity:** High  
 **Pattern:** Network connection from:
@@ -166,6 +186,9 @@ IEX(New-Object Net.WebClient).DownloadString('http://...')
 | `history -c` or `> ~/.bash_history` | High | Covering tracks |
 | `rm -rf /var/log/` | Critical | Log destruction |
 | `last -d -c` | Medium | Clearing login history |
+| Plaintext key/token/password | Medium | Hygiene finding, not compromise evidence - report redacted, never print the value |
+
+**False+:** `curl | sh` from the user's own or an internal domain is low confidence.
 
 ---
 

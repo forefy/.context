@@ -24,6 +24,9 @@
   - [3.2 - Crontab](#32---crontab)
   - [3.3 - Login Items (macOS 13+ Background Task Management)](#33---login-items-macos-13-background-task-management)
   - [3.4 - Configuration Profiles (MDM/Malicious Profiles)](#34---configuration-profiles-mdmmalicious-profiles)
+  - [3.5 - Privileged Helper Tools](#35---privileged-helper-tools)
+  - [3.6 - Spotlight Importers and Finder Services](#36---spotlight-importers-and-finder-services)
+  - [3.7 - Browser Extensions and Native Messaging Hosts](#37---browser-extensions-and-native-messaging-hosts)
 - [Phase 4: File Activity](#phase-4-file-activity)
   - [4.1 - Files in Temp Directories](#41---files-in-temp-directories)
   - [4.2 - Scripts in Library Directories](#42---scripts-in-library-directories)
@@ -263,13 +266,18 @@ scutil --dns
 
 ```bash
 cat /etc/hosts
+ls -la /etc/hosts
+softwareupdate --history | head -5
+ping -c1 localhost
 ```
 
 **Flag:**
 - Redirects of major domains: `google.com`, `apple.com`, `microsoft.com`, `github.com`, `ocsp.apple.com` pointing to non-legit IPs
 - Security tool update domains redirected: `update.crowdstrike.com`, `sentinelone.com` - tool disruption
 - `127.0.0.1` for ad-blocking = common + benign on dev machines
-- New entries recently (mtime: `ls -la /etc/hosts`)
+- Recent mtime that does not line up with the last OS update - OS updates migrate the file, so an mtime matching an update date is benign
+
+**False+:** A commented-out `localhost` line is harmless if `ping -c1 localhost` still resolves to `127.0.0.1`/`::1`.
 
 ---
 
@@ -313,7 +321,16 @@ plutil -p ~/Library/LaunchAgents/<suspicious.plist>
 cat ~/Library/LaunchAgents/<suspicious.plist>
 ```
 
+**Turned-off items (still inventory):**
+```bash
+find ~/Library/LaunchAgents /Library/LaunchAgents /Library/LaunchDaemons -name '*.disabled' 2>/dev/null
+launchctl print-disabled gui/$(id -u)
+sudo launchctl print-disabled system
+```
+
 **Flag:**
+- `*.plist.disabled`, `Disabled = true`, or `=> disabled` in `print-disabled` - turned off is not removed; inventory and verify like any active item
+- `ProgramArguments[0]` / `Program` target missing - dead reference, see 3.3 flags
 - `ProgramArguments` pointing to `~/Library/`, `/tmp/`, `/var/folders/`, `~/Downloads/`, `~/Desktop/`
 - `ProgramArguments` with shell one-liners, curl/wget, base64 decode
 - Plist names not matching legit installed apps
@@ -345,10 +362,13 @@ ls -la /etc/periodic/ 2>/dev/null
 ls -la /etc/periodic/daily/ /etc/periodic/weekly/ /etc/periodic/monthly/ 2>/dev/null
 ```
 
-**T2 - Root crontab:**
+**T2 - Root crontab and spool:**
 ```bash
 sudo crontab -l
+sudo ls -la /private/var/at/tabs
 ```
+
+**Note:** Empty `crontab -l` is not proof - read the spool; a header-only tab file can exist.
 
 **Flag:**
 - Cron running scripts from home dirs, `/tmp`, or unusual paths
@@ -359,25 +379,32 @@ sudo crontab -l
 ---
 
 ### 3.3 - Login Items (macOS 13+ Background Task Management)
-**Tier:** T1  
+**Tier:** T1 (user-visible list) / T2 (full BTM store)  
 
 ```bash
-# macOS 13+ - Background Task Management
-sfltool dump-login-items 2>/dev/null
+# Names and paths as the user sees them
+osascript -e 'tell application "System Events" to get {name, path} of every login item'
 
-# Legacy login items plist
-defaults read ~/Library/Preferences/com.apple.loginitems.plist 2>/dev/null
+# Full Background Task Management store, disabled entries included (T2)
+sudo sfltool dumpbtm
 
-# BTM database (macOS 13+)
-ls -la ~/Library/Application\ Support/com.apple.backgroundtaskmanagementagent/ 2>/dev/null
-
-# Legacy StartupItems (rarely used but check)
+# Legacy StartupItems
 ls -la /Library/StartupItems/ 2>/dev/null
-ls -la /System/Library/StartupItems/ 2>/dev/null
 ```
 
+**Per item - publisher:**
+```bash
+codesign -dvv "<path>" 2>&1 | grep -E 'Identifier|TeamIdentifier|Authority=Developer'
+spctl --assess --verbose "<path>"
+```
+
+**Note:** `dumpbtm` lists login items, LaunchAgents and LaunchDaemons with `Disposition` (enabled/disabled), `Team Identifier` and executable path - read disabled entries too. The `osascript` call may raise an Automation consent prompt for System Events.
+
 **Flag:**
-- Login items pointing to apps not installed via App Store or recognized installers
+- Target path missing - dead reference. Cross-check the name against `known-attacks-macos.md` (e.g. Fake Maccy Stealer persists via Login Items)
+- Team ID does not match the vendor the name claims
+- Entry in BTM with no plist on disk, or a plist on disk with no BTM entry
+- Bundle id `com.apple.*` living outside `/System` - masquerade
 - Items in unusual paths (Downloads, Desktop, temp dirs)
 - Recently added items (check mtime)
 
@@ -399,6 +426,56 @@ profiles show -all 2>/dev/null
 - Profiles configuring proxy, DNS, or VPN to unusual servers
 - Unusual org names or no signing cert
 - Profiles disabling SIP, Gatekeeper, or security policies
+
+---
+
+### 3.5 - Privileged Helper Tools
+**Tier:** T1 (list) / T2 (bulk sweep in `t2_batch.sh`)  
+
+```bash
+ls -la /Library/PrivilegedHelperTools/ 2>/dev/null
+codesign -dvv /Library/PrivilegedHelperTools/<helper> 2>&1 | grep -E 'Identifier|TeamIdentifier|Authority=Developer'
+```
+
+**Flag:**
+- Unsigned helper, or Team ID not matching the app it claims to serve
+- Parent app no longer in `/Applications` - orphan helper, review (low confidence; uninstallers often leave these)
+
+---
+
+### 3.6 - Spotlight Importers and Finder Services
+**Tier:** T1  
+
+```bash
+ls -la /Library/Spotlight ~/Library/Spotlight 2>/dev/null
+mdimport -L 2>&1 | grep -v '/System/Library/'
+ls -la ~/Library/Services /Library/Services 2>/dev/null
+```
+
+**Flag:**
+- Importer or service with no valid signature (`codesign -dvv`) or no owning app
+- Non-`.workflow`/`.service` file in `~/Library/Services` - cross-check `known-attacks-macos.md` (Sapphire Sleet drops `~/Library/Services/services`)
+
+**False+:** Commonly legitimate installer leftovers (office suites, PDF tools, IDEs).
+
+---
+
+### 3.7 - Browser Extensions and Native Messaging Hosts
+**Tier:** T1  
+
+```bash
+find ~/Library/Application\ Support/{Google/Chrome,BraveSoftware/Brave-Browser,Microsoft\ Edge} -mindepth 3 -maxdepth 3 -path '*/Extensions/*' 2>/dev/null
+find ~/Library/Application\ Support/Firefox/Profiles -mindepth 3 -maxdepth 3 -path '*/extensions/*' 2>/dev/null
+ls -la ~/Library/Application\ Support/{Google/Chrome,BraveSoftware/Brave-Browser,Microsoft\ Edge,Mozilla}/NativeMessagingHosts/ /Library/Google/Chrome/NativeMessagingHosts/ /Library/Microsoft/Edge/NativeMessagingHosts/ /Library/Application\ Support/Mozilla/NativeMessagingHosts/ 2>/dev/null
+```
+
+**Per host manifest:** `cat <host>.json` - read `path` and `allowed_origins`; verify the `path` binary with `codesign -dvv`.
+
+**Flag:**
+- Native messaging host whose `path` is missing, unsigned, or in `/tmp`, `~/Library/Application Support/<random>`
+- Extension IDs you cannot match to a store listing or a managed policy
+
+**Note:** Chromium-family profile folders can be TCC-blocked even as root - mark SKIP and point the user to the browser's extensions page (see `coverage-constraints.md`).
 
 ---
 
@@ -561,6 +638,8 @@ cat /etc/ssh/sshd_config 2>/dev/null | grep -E "PermitRootLogin|PasswordAuthenti
 ### 5.4 - T2: Authentication Logs
 **Tier:** T2 (sudo required)  
 
+**Note:** Applies to every `log show` in this file - in zsh, bare `log` is a shell builtin; outside `sudo` call `/usr/bin/log`.
+
 ```bash
 # Authentication events in last 4 hours
 sudo log show --predicate 'eventMessage contains "authentication"' --last 4h --style compact 2>/dev/null | head -50
@@ -598,6 +677,10 @@ systemextensionsctl list
 - Extensions in `[activated waiting for user]` or `[terminated]` unexpectedly
 - Security extensions (`com.crowdstrike`, `com.sentinelone`, `co.elastic`) - verify match deployed security tools
 - Note Bundle ID + Team ID for unknown extensions
+
+**False+:** `[activated waiting for user]` with the parent app uninstalled is typically a benign orphan - confirm the parent app path is gone.
+
+**Removal:** `systemextensionsctl uninstall` requires SIP off - never do that. Hand the user System Settings > General > Login Items & Extensions.
 
 **Known legit vendors:**
 - CrowdStrike: `com.crowdstrike.falcon.Agent`
@@ -642,10 +725,14 @@ cat ~/.bash_history 2>/dev/null | tail -150
 
 # Check history file sizes and modification times
 ls -la ~/.zsh_history ~/.bash_history 2>/dev/null
+
+# Plaintext secrets - prints file:line:keyword only, never the value
+grep -noEi 'api[_-]?key|token|secret|passw(or)?d|bearer|authorization:' ~/.zsh_history ~/.bash_history 2>/dev/null
 ```
 
 **Flag:**
-- `curl`/`wget` piped to `bash`/`sh`
+- Plaintext keys/tokens/passwords - hygiene finding; report redacted (file:line), never print the value
+- `curl`/`wget` piped to `bash`/`sh` - low confidence when the URL is the user's own or an internal domain
 - Download + execute: `curl -o /tmp/x http://... && chmod +x /tmp/x && /tmp/x`
 - Base64 decode + execute: `echo "..." | base64 -d | bash`
 - `osascript -e '...'` with unusual AppleScript - common in macOS malware
@@ -767,3 +854,6 @@ sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
 | Sustained 80%+ CPU over 3h on an unaccounted process | High | Cryptominer profile - Critical if paired with a stratum or pool connection |
 | `DYLD_INSERT_LIBRARIES` set globally via `launchctl` | Critical | Library injection into everything launchd spawns |
 | SIP disabled (`csrutil status`) | High | Phase 1 tooling and platform binaries no longer protected |
+| Startup item Team ID not matching the vendor its name claims | High | Masquerade - includes `com.apple.*` bundle ids outside `/System` |
+| Startup item whose target is missing (dead reference) | Low | Usually uninstall leftover - Medium if the name matches `known-attacks-macos.md` |
+| Plaintext secret in shell history | Medium | Hygiene finding, not compromise evidence - report redacted |
