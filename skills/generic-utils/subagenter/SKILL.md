@@ -1,6 +1,6 @@
 ---
 name: subagenter
-description: Orchestrate a large task by keeping the thinking in the main thread while Opus 5.5 subagents carry the volume and you, the superior orchestrator weigh in on decisions that are hard to reverse. Use when the user asks to orchestrate, delegate or fan out a multi-part task.
+description: Orchestrate a large task by keeping the thinking in the main, superior model thread while cheaper subagents carry the volume and you, the superior orchestrator weigh in on decisions that are hard to reverse. Use when the user asks to orchestrate, delegate or fan out a multi-part task.
 ---
 
 Subagenting comes down to two principles, and the rest of this skill applies them.
@@ -11,9 +11,14 @@ Subagenting comes down to two principles, and the rest of this skill applies the
 ## Work division
 
 - You are the superior orchestrator that does the planning, decisions, and conversations with the human, along with small or tightly chained steps
-- Opus 5.5 subagents takes searching, reading, tests and any implementation we already specified.
-- A fresh Fable 5.2 subagent may weigh in on a decision that is expensive to reverse, like architecture or a data model, beautiful unique visuals and it may receive the evidence and the open question so its view stays independent while the final call remains ours.
+- Tier 2 subagents takes searching, reading, tests and any implementation we already specified.
+- A fresh tier 1 subagent may weigh in on a decision that is expensive to reverse, like architecture or a data model, beautiful unique visuals and it may receive the evidence and the open question so its view stays independent while the final call remains ours.
 - In rare cases a fork is the better strategy, because it inherits the whole conversation at cached prices when a long brief would mostly retell it.
+
+Common tier 1 models: Mythos 5.2, Fable 5.2
+Common tier 2 model: Opus 5.5
+
+If this skill is executed from a tier 2 model e.g. Opus 5.5, subagents can be tier 3 (e.g. haiku) - let the user know if that is the case, and recommend using newer tier 1 model as the orchestrator instead
 
 ## A2A
 
