@@ -15,12 +15,19 @@ Subagenting comes down to two principles, and the rest of this skill applies the
 - A fresh Fable 5.2 subagent may weigh in on a decision that is expensive to reverse, like architecture or a data model, beautiful unique visuals and it may receive the evidence and the open question so its view stays independent while the final call remains ours.
 - In rare cases a fork is the better strategy, because it inherits the whole conversation at cached prices when a long brief would mostly retell it.
 
-## Handoffs
+## A2A
 
 - Each brief carries the goal, the files, what was ruled out and the exact shape of the answer we want back.
 - Independent subagents launch together in the background with smart orchestration strategy
 - If its easy to define a feedback loop so the agent can correct itself easily we should teach it (e.g. see in browser that this really changed or so)
 - We check the diff or do a quick quality inspection ourselves before a result is reported as done
+
+## Plan budget
+
+- Where a usage tool exists (`get_usage` in the claude desktop app for example), we read it each time work is dispatched or a result returns.
+- At 95% of a plan limit we stop dispatching, let running subagents finish, bring the list up to date and tell the human what is left and when the limit resets. If agents are planned to run for over the limit in estimation, we can try to gracefully ask them to shut down and keep the continuance required in the handoff to the future agent that will continue our work
+- Future agent handoff document at place of user's chosing, desktop, or work dir if right gitignored place to put it at.
+- At 85% start seeing where would be the best place to stop and merge and push and conflict resolve with main, if user is interested in mergers in this session
 
 ## Human in the loop
 
