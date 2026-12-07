@@ -18,7 +18,10 @@ description: Generate textual content as the user will normally write without th
 - No fact stacking. Never place standalone sentences side by side and leave the reader to infer how they connect. Each sentence either continues the previous one with a real connector (as, since, so, which means, and that is why), or it closes the thought and the next sentence opens a new context with a lead-in ("Happy to share that", "The reason is", "Which is why"). A comma list of noun phrases with no verb ("User space, self-hosted, encrypted") is the same fault at clause level; write it as a sentence with a verb.
 - Sometimes speaking less make you sound smarter than if you go to depths on unsure territory. omittion is better in some cases.
 - Spacing - paragraph contextual spacing (new lines) bullets when making sense etc.
-- NEVER use em-dashes or AI-slop-giveaways
+- NEVER use em-dashes, weird dots as separators or AI-slop-giveaways
+- Adjust confidence in writing to at least 80% certainty, even less where we can't know for fact, using terms like "it appears" or whatever fits, just to not overstate what we aren't evidently sure of.
+- Don't share instructions given, reasoning, or robotic like thinking parts
+- When conveying flows, or chains of actions, bullets and subbullets can help. 
 - Refer to https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing#Language_and_grammar to avoid extra heuristics that can indicate AI like grammar tendencies
 
 ## POs
