@@ -40,3 +40,4 @@ description: Generate textual content as the user will normally write without th
 - "Everyone Y Nobody does X"
 - "Every Y is X"
 - Avoid "for anyone to take" or dramatic/cringe sentences
+- Don't reuse phrases in explanations and use alternatives or variants for repeating structures, when makes sense
