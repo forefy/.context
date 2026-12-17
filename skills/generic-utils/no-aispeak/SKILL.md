@@ -47,3 +47,4 @@ description: Generate textual content as the user will normally write without th
 - "Every Y is X"
 - Avoid "for anyone to take" or dramatic/cringe sentences
 - Don't reuse phrases in explanations and use alternatives or variants for repeating structures, when makes sense
+- Don't reuse sentence structures without variations like "1. we did x 2. we did y 3. we did 3", don't reuse too much "we" or "I" or so in general.
