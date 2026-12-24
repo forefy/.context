@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/forefy/.context/schemas/workflow.schema.json",
   "title": "Dynamic workflow meta",
-  "description": "The `export const meta = {...}` block of a *.js dynamic workflow. Only authored fields are validated; di3 derives stages separately.",
+  "description": "The `export const meta = {...}` block of a *.js dynamic workflow.",
   "type": "object",
   "required": ["name", "phases"],
   "properties": {
