@@ -1,0 +1,15 @@
+---
+name: before-after
+description: Design a concise before-after images of the product changes you did from a designer perspective
+---
+
+Given a design instruction, keep track or add on existing track-keeping a single artifact page (claude artifact, or browser-viewable index.html if not on claude or equivalents), with headings, that show case before/after visual choices for the user to approve.
+- Show latest on top
+- Clear clickable headings to navigate
+- Barely any text, concise only, before image on the left, after image on the right
+- After image should have red marking of "where to look at" that's changed
+- Full high quality images, not needing the entire page to show a button change for instance, could show part of it for better resolution images
+
+If any gaps are still not ready, work to complete them beautifully and accurately for real customers and product users.
+
+Keep tracking before/afters and approval states for the user to signoff on the changes
