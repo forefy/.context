@@ -14,4 +14,4 @@ If any gaps are still not ready, work to complete them beautifully and accuratel
 
 Keep tracking before/afters and approval states for the user to signoff on the changes.
 
-If in doubt ask the user if to work locally, locally on a localhost copy, production real proven images, etc. should be clear from the context though.
+If in doubt ask the user if to work locally, locally on a localhost copy, production real proven images, etc. should be clear from the context though - but the after images should be real images not mocks/paints of plans.
