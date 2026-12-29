@@ -1,6 +1,6 @@
 ---
 name: before-after
-description: Design a concise before-after images of the product changes you did from a designer perspective
+description: Design a concise yet beautifuil before-after images of the product changes you did from a designer perspective
 ---
 
 Given a design instruction, keep track or add on existing track-keeping a single artifact page (claude artifact, or browser-viewable index.html if not on claude or equivalents), with headings, that show case before/after visual choices for the user to approve.
