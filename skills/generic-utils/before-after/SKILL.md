@@ -9,6 +9,7 @@ Given a design instruction, keep track or add on existing track-keeping a single
 - Barely any text, concise only, before image on the left, after image on the right
 - After image should have red marking of "where to look at" that's changed
 - Full high quality images, not needing the entire page to show a button change for instance, could show part of it for better resolution images
+- Artifact or HTML should keep what the user's verdict is on the after and approve/change/revert for next time agent reads or asks
 
 If any gaps are still not ready, work to complete them beautifully and accurately for real customers and product users.
 
