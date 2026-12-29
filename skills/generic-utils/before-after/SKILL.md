@@ -12,4 +12,6 @@ Given a design instruction, keep track or add on existing track-keeping a single
 
 If any gaps are still not ready, work to complete them beautifully and accurately for real customers and product users.
 
-Keep tracking before/afters and approval states for the user to signoff on the changes
+Keep tracking before/afters and approval states for the user to signoff on the changes.
+
+If in doubt ask the user if to work locally, locally on a localhost copy, production real proven images, etc. should be clear from the context though.
